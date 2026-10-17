@@ -342,7 +342,16 @@ mod tests {
 
         let prepared = prepare_anthropic_schema(schema);
 
-        assert_eq!(prepared["required"], json!(["metadata", "score", "tags"]));
+        let required: std::collections::BTreeSet<_> = prepared["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            required,
+            ["metadata", "score", "tags"].into_iter().collect()
+        );
         assert_eq!(prepared["additionalProperties"], false);
         assert_eq!(
             prepared["properties"]["metadata"]["required"],

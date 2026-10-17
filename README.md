@@ -208,7 +208,6 @@ let vectors = client.create_embeddings(&["first", "second"]).await?;
 
 ```rust,no_run
 use llm_relay::{ClientConfig, RigClient};
-use rig::client::CompletionClient;
 
 # fn example() -> Result<(), Box<dyn std::error::Error>> {
 let config = ClientConfig::openai_compatible(
@@ -219,14 +218,22 @@ let config = ClientConfig::openai_compatible(
 
 match config.rig_client()? {
     RigClient::OpenAi(client) => {
-        let _agent = client.agent(&config.model).build();
+        let _model = client.completion(&config.model);
     }
     RigClient::Anthropic(client) => {
-        let _agent = client.agent(&config.model).build();
+        let _model = client.completion(&config.model);
     }
 }
 # Ok(())
 # }
 ```
+
+The adapter uses Rig 0.44 provider clients. Call `client.completion(model)` to
+build a model, then use
+`model.call(rig::completion::CompletionRequest::new(prompt).max_tokens(1024))`
+for a single completion or pass the model to the separate `rig-agent` runtime.
+OpenAI-compatible clients keep using Chat Completions rather than Responses.
+The `RigClient` variants now contain boxed `OpenAI` and `Anthropic` clients;
+code naming the previous Rig client types must migrate to the new types.
 
 Not every “compatible” server implements streaming, tool calling, structured output, or usage reporting. Applications should probe the capabilities they actually need instead of assuming complete compatibility.
