@@ -11,6 +11,10 @@ pub mod error;
 pub mod rig;
 #[cfg(feature = "streaming")]
 pub mod streaming;
+#[cfg(feature = "transcription")]
+pub mod transcription;
+#[cfg(all(test, feature = "transcription"))]
+mod transcription_tests;
 
 pub use chat::{StructuredResponse, WireChatOptions};
 #[cfg(feature = "embeddings")]
@@ -193,10 +197,14 @@ impl WireClient {
     }
 
     pub(crate) fn request(&self, url: &str) -> Result<reqwest::RequestBuilder, LlmError> {
-        let mut request = self
-            .http
-            .post(url)
-            .header("content-type", "application/json");
+        Ok(self
+            .post_request(url)?
+            .header("content-type", "application/json"))
+    }
+
+    // Multipart callers must let reqwest choose the content type and boundary.
+    pub(crate) fn post_request(&self, url: &str) -> Result<reqwest::RequestBuilder, LlmError> {
+        let mut request = self.http.post(url);
         request = match &self.config.auth_scheme {
             AuthScheme::Bearer if !self.config.api_key.is_empty() => {
                 request.bearer_auth(&self.config.api_key)

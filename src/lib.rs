@@ -29,5 +29,11 @@ pub use client::rig::RigClient;
 #[cfg(feature = "embeddings")]
 pub use client::{EmbeddingsClient, EmbeddingsConfig};
 
+#[cfg(feature = "transcription")]
+pub use client::transcription::{
+    AudioInput, ElevenLabsOptions, OpenRouterOptions, SpeechClient, SpeechConfig, SpeechOptions,
+    SpeechProvider, SpeechProviderOptions, Transcript, TranscriptSegment, TranscriptWord,
+};
+
 /// Loss-aware protocol adapters independent of HTTP/authentication.
 pub mod protocol;

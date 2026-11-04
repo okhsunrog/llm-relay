@@ -15,6 +15,7 @@ documentation = "https://docs.rs/llm-relay"
 default = ["client"]
 client = ["dep:reqwest", "dep:thiserror", "dep:tokio"]
 embeddings = ["client"]
+transcription = ["client", "reqwest/multipart"]
 streaming = ["client", "reqwest/stream", "dep:eventsource-stream", "dep:futures-core", "dep:futures-util"]
 rig = ["client", "dep:rig", "dep:http", "dep:rig-reqwest"]
 

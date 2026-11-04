@@ -28,6 +28,7 @@ Enable the `rig` feature to construct native Rig clients from the same `ClientCo
 |---|---:|---|
 | `client` | yes | HTTP chat client |
 | `embeddings` | no | OpenAI-compatible embeddings |
+| `transcription` | no | File STT: ElevenLabs multipart and OpenRouter JSON audio |
 | `streaming` | no | Normalized SSE chat streams |
 | `rig` | no | Build Rig OpenAI/Anthropic clients from `ClientConfig` |
 
@@ -203,6 +204,54 @@ let vectors = client.create_embeddings(&["first", "second"]).await?;
 # Ok(())
 # }
 ```
+
+## File transcription
+
+Enable `transcription` for native ElevenLabs and OpenRouter file transcription.
+This does not enable a realtime WebSocket session. The application owns audio
+capture, VAD, segmentation, ordering, revisions and cancellation.
+
+```rust,no_run
+use llm_relay::{AudioInput, ElevenLabsOptions, SpeechClient, SpeechConfig,
+    SpeechOptions, SpeechProviderOptions};
+
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
+let client = SpeechClient::new(SpeechConfig::elevenlabs(
+    std::env::var("ELEVENLABS_API_KEY")?, "scribe_v2"))?;
+let transcript = client.transcribe(
+    AudioInput::wav(std::fs::read("speech.wav")?),
+    SpeechOptions {
+        language: Some("ru".into()),
+        word_timestamps: true,
+        provider: SpeechProviderOptions::ElevenLabs(ElevenLabsOptions {
+            keyterms: vec!["Rust".into(), "Tokio".into()],
+            ..Default::default()
+        }),
+    },
+).await?;
+println!("{}", transcript.text);
+# Ok(())
+# }
+```
+
+For OpenRouter use `SpeechConfig::openrouter(key, "elevenlabs/scribe-v2")`.
+It sends base64 JSON to `audio/transcriptions`; native ElevenLabs sends multipart
+to `speech-to-text` with `xi-api-key`. Common results preserve original text,
+optional edited text, words, speakers, segments, usage and the raw response.
+ElevenLabs log probabilities are not mislabeled as confidence scores.
+
+`OpenRouterOptions::provider` accepts the native routing/options object. Vendor
+options differ by model and provider: vocabulary and editing are not silently
+translated into supposedly universal fields. Passing the wrong provider's typed
+options returns a configuration error before any request.
+
+Audio is buffered in memory with a configurable 25 MiB default ceiling. Response
+bodies are limited while receiving. There are no automatic retries: a lost
+response can still have been billed. Dropping the future cancels the request;
+the server may already have processed it. Provider error bodies are not echoed
+into error messages. Timestamps always refer to original recognition, not edited
+text. This feature has local HTTP contract tests; live API compatibility must
+be checked separately before relying on a particular provider option.
 
 ## Rig adapter
 
