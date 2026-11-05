@@ -13,7 +13,7 @@ documentation = "https://docs.rs/llm-relay"
 
 [features]
 default = ["client"]
-client = ["dep:reqwest", "dep:thiserror", "dep:tokio"]
+client = ["dep:reqwest", "dep:thiserror", "dep:tokio", "dep:httpdate"]
 embeddings = ["client"]
 transcription = ["client", "reqwest/multipart", "dep:httpdate"]
 streaming = ["client", "reqwest/stream", "dep:eventsource-stream", "dep:futures-core", "dep:futures-util"]

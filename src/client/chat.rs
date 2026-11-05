@@ -12,6 +12,21 @@ use crate::wire::anthropic::{
 use crate::wire::common::{Provider, ResponseFormat, StopReason, ThinkingConfig, ToolDefinition};
 use crate::wire::openai::{self, ChatRequest};
 
+/// One transport attempt, retaining server retry guidance for application routing.
+#[derive(Debug)]
+pub struct ChatAttemptError {
+    pub error: LlmError,
+    pub retry_after: Option<std::time::Duration>,
+}
+impl From<LlmError> for ChatAttemptError {
+    fn from(error: LlmError) -> Self {
+        Self {
+            error,
+            retry_after: None,
+        }
+    }
+}
+
 /// Options for a chat request.
 #[derive(Default)]
 pub struct WireChatOptions<'a> {
@@ -32,6 +47,80 @@ pub struct StructuredResponse<T> {
 }
 
 impl WireClient {
+    /// Native JSON Chat Completions, with no hidden retry. Error metadata lets
+    /// callers implement cross-provider failover without retrying a throttled API.
+    pub async fn chat_openai_attempt(
+        &self,
+        request: &Value,
+    ) -> Result<openai::ChatResponse, ChatAttemptError> {
+        if self.config.provider != Provider::OpenAiCompatible
+            || !request.is_object()
+            || request
+                .get("model")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+            || request
+                .get("messages")
+                .and_then(Value::as_array)
+                .is_none_or(Vec::is_empty)
+        {
+            return Err(LlmError::Config(
+                "native chat requires an OpenAI-compatible model and messages".into(),
+            )
+            .into());
+        }
+        let url = self.endpoint("chat/completions");
+        let mut response = self
+            .request(&url)?
+            .json(request)
+            .send()
+            .await
+            .map_err(LlmError::from)?;
+        let status = response.status();
+        let retry_after = response
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|value| {
+                value
+                    .trim()
+                    .parse::<u64>()
+                    .ok()
+                    .map(std::time::Duration::from_secs)
+                    .or_else(|| {
+                        httpdate::parse_http_date(value).ok().map(|date| {
+                            date.duration_since(std::time::SystemTime::now())
+                                .unwrap_or_default()
+                        })
+                    })
+            });
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(LlmError::from)? {
+            if bytes.len().saturating_add(chunk.len()) > self.config.max_response_bytes {
+                return Err(ChatAttemptError {
+                    error: LlmError::ResponseTooLarge {
+                        limit: self.config.max_response_bytes,
+                        actual: bytes.len().saturating_add(chunk.len()),
+                    },
+                    retry_after,
+                });
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if !status.is_success() {
+            return Err(ChatAttemptError {
+                error: LlmError::ApiError {
+                    status: status.as_u16(),
+                    body: String::from_utf8_lossy(&bytes).into_owned(),
+                },
+                retry_after,
+            });
+        }
+        serde_json::from_slice(&bytes).map_err(|error| ChatAttemptError {
+            error: LlmError::ParseResponse(error.to_string()),
+            retry_after,
+        })
+    }
     /// Send a chat completion request using Anthropic message format.
     ///
     /// Automatically converts to OpenAI format if the provider is OpenAI-compatible.

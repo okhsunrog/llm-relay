@@ -16,7 +16,7 @@ pub mod transcription;
 #[cfg(all(test, feature = "transcription"))]
 mod transcription_tests;
 
-pub use chat::{StructuredResponse, WireChatOptions};
+pub use chat::{ChatAttemptError, StructuredResponse, WireChatOptions};
 #[cfg(feature = "embeddings")]
 pub use embeddings::{EmbeddingsClient, EmbeddingsConfig};
 pub use error::LlmError;

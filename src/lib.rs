@@ -16,8 +16,8 @@ pub use wire::common::{
 
 #[cfg(feature = "client")]
 pub use client::{
-    AuthScheme, ClientConfig, LlmError, RetryPolicy, StructuredResponse, WireChatOptions,
-    WireClient,
+    AuthScheme, ChatAttemptError, ClientConfig, LlmError, RetryPolicy, StructuredResponse,
+    WireChatOptions, WireClient,
 };
 
 #[cfg(feature = "streaming")]
