@@ -36,6 +36,71 @@ async fn server(status: u16, response: Value) -> (String, tokio::task::JoinHandl
 }
 
 #[tokio::test]
+async fn native_chat_preserves_image_history_and_reasoning() {
+    let (base, captured) = server(
+        200,
+        json!({"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}),
+    )
+    .await;
+    let client = super::WireClient::new(super::ClientConfig::openai_compatible(
+        base,
+        "test-secret",
+        "gpt-6.1-sol",
+    ))
+    .unwrap();
+    let request = json!({"model":"gpt-6.1-sol","reasoning_effort":"low","messages":[
+        {"role":"assistant","content":"previous answer"},
+        {"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,AQID"}}]}
+    ]});
+    assert_eq!(
+        client.chat_openai_value(&request).await.unwrap().text(),
+        Some("ok")
+    );
+    let sent = captured.await.unwrap();
+    let (headers, body) = sent.split_once("\r\n\r\n").unwrap();
+    assert!(headers.starts_with("POST /v1/chat/completions "));
+    assert_eq!(serde_json::from_str::<Value>(body).unwrap(), request);
+}
+
+#[tokio::test]
+async fn chatgpt_proxy_uses_multipart_without_unsupported_options() {
+    let (base, captured) = server(200, json!({"text":"Go interface"})).await;
+    let client = SpeechClient::new(SpeechConfig::chatgpt_proxy(base, "test-secret")).unwrap();
+    let result = client
+        .transcribe(
+            AudioInput::wav(vec![1, 2]),
+            SpeechOptions {
+                language: Some("ru".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.text, "Go interface");
+    assert!(result.words.is_empty());
+    let sent = captured.await.unwrap();
+    assert!(
+        sent.to_lowercase()
+            .contains("authorization: bearer test-secret")
+    );
+    assert!(sent.starts_with("POST /v1/audio/transcriptions "));
+    assert!(sent.contains("name=\"language\"\r\n\r\nru"));
+    assert!(sent.contains("name=\"model\"\r\n\r\nchatgpt-transcribe"));
+    assert!(!sent.contains("timestamps_granularity"));
+    let error = client
+        .transcribe(
+            AudioInput::wav(vec![1]),
+            SpeechOptions {
+                word_timestamps: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, LlmError::Config(_)));
+}
+
+#[tokio::test]
 async fn elevenlabs_multipart_retains_original_and_edited_text() {
     let (base, captured) = server(
         200,

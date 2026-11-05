@@ -286,3 +286,21 @@ The `RigClient` variants now contain boxed `OpenAI` and `Anthropic` clients;
 code naming the previous Rig client types must migrate to the new types.
 
 Not every “compatible” server implements streaming, tool calling, structured output, or usage reporting. Applications should probe the capabilities they actually need instead of assuming complete compatibility.
+
+## Native multimodal chat
+
+`WireClient::chat_openai_value(&serde_json::Value)` sends a non-streaming native
+chat request without flattening image content into text. It retains the caller's
+message history, `image_url` parts, `reasoning_effort` and response schema. The
+caller owns the wire schema and provider capability checks; transport auth,
+timeouts, response limits and retry policy still come from `ClientConfig`.
+Use a retry policy with zero retries when duplicate inference is undesirable.
+
+## Subscription transcription proxies
+
+With `transcription`, `SpeechConfig::chatgpt_proxy(base_url, key)` targets the
+`claude-proxy-rs` multipart `/audio/transcriptions` contract: Bearer authentication,
+`model=chatgpt-transcribe`, `response_format=json`, file and optional language.
+It returns the same normalized Transcript while preserving the raw response.
+Word timestamps and provider-specific options are rejected before upload.
+The upstream ASR model is undisclosed; this is not the public transcription API.

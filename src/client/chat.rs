@@ -157,8 +157,39 @@ impl WireClient {
         &self,
         request: &ChatRequest,
     ) -> Result<openai::ChatResponse, LlmError> {
+        self.chat_openai_value(
+            &serde_json::to_value(request).map_err(|error| LlmError::Config(error.to_string()))?,
+        )
+        .await
+    }
+
+    /// Native JSON chat request, preserving multimodal content and provider
+    /// parameters such as reasoning_effort. The caller owns the wire schema.
+    pub async fn chat_openai_value(
+        &self,
+        request: &Value,
+    ) -> Result<openai::ChatResponse, LlmError> {
+        if self.config.provider != Provider::OpenAiCompatible {
+            return Err(LlmError::Config(
+                "native chat JSON requires an OpenAI-compatible provider".into(),
+            ));
+        }
+        if !request.is_object()
+            || request
+                .get("model")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+            || request
+                .get("messages")
+                .and_then(Value::as_array)
+                .is_none_or(Vec::is_empty)
+        {
+            return Err(LlmError::Config(
+                "native chat JSON requires model and nonempty messages".into(),
+            ));
+        }
         let url = self.endpoint("chat/completions");
-        debug!("POST {url} (model: {})", request.model);
+        debug!("POST {url} (native JSON chat)");
 
         let body = self.send_json(&url, request).await?;
         let resp: openai::ChatResponse = serde_json::from_slice(&body)

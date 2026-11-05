@@ -16,6 +16,7 @@ use super::{AuthScheme, ClientConfig, LlmError, WireClient};
 pub enum SpeechProvider {
     ElevenLabs,
     OpenRouter,
+    ChatGptProxy,
 }
 
 /// Credentials are deliberately excluded from Debug output.
@@ -27,6 +28,16 @@ pub struct SpeechConfig {
 }
 
 impl SpeechConfig {
+    /// Internal subscription STT exposed by claude-proxy-rs. The upstream model
+    /// is undisclosed; this is not the public OpenAI transcription API.
+    pub fn chatgpt_proxy(base_url: impl Into<String>, key: impl Into<String>) -> Self {
+        Self {
+            provider: SpeechProvider::ChatGptProxy,
+            transport: ClientConfig::openai_compatible(base_url, key, "chatgpt-transcribe")
+                .timeout(Duration::from_secs(75)),
+            max_audio_bytes: 25 * 1024 * 1024,
+        }
+    }
     pub fn elevenlabs(key: impl Into<String>, model: impl Into<String>) -> Self {
         Self {
             provider: SpeechProvider::ElevenLabs,
@@ -189,6 +200,28 @@ impl SpeechClient {
             ));
         }
         let request = match self.config.provider {
+            SpeechProvider::ChatGptProxy => {
+                if options.word_timestamps
+                    || !matches!(options.provider, SpeechProviderOptions::Default)
+                {
+                    return Err(LlmError::Config(
+                        "ChatGPT proxy supports only language and plain JSON transcription".into(),
+                    ));
+                }
+                let part = Part::bytes(audio.bytes)
+                    .file_name(audio.filename)
+                    .mime_str(&audio.mime_type)?;
+                let mut form = Form::new()
+                    .text("model", "chatgpt-transcribe")
+                    .text("response_format", "json")
+                    .part("file", part);
+                if let Some(language) = options.language {
+                    form = form.text("language", language);
+                }
+                self.inner
+                    .post_request(&self.inner.endpoint("audio/transcriptions"))?
+                    .multipart(form)
+            }
             SpeechProvider::ElevenLabs => {
                 let extra = match options.provider {
                     SpeechProviderOptions::Default => ElevenLabsOptions::default(),
@@ -415,6 +448,7 @@ fn normalize_response(provider: SpeechProvider, bytes: &[u8]) -> Result<Transcri
         language: match provider {
             SpeechProvider::ElevenLabs => wire.language_code,
             SpeechProvider::OpenRouter => wire.language,
+            SpeechProvider::ChatGptProxy => None,
         },
         duration_seconds: wire.duration,
         words,
