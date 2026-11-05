@@ -7,6 +7,8 @@ pub mod chat;
 #[cfg(feature = "embeddings")]
 pub mod embeddings;
 pub mod error;
+#[cfg(feature = "streaming")]
+mod native_stream;
 #[cfg(feature = "rig")]
 pub mod rig;
 #[cfg(feature = "streaming")]

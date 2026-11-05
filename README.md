@@ -289,12 +289,20 @@ Not every “compatible” server implements streaming, tool calling, structured
 
 ## Native multimodal chat
 
-`WireClient::chat_openai_value(&serde_json::Value)` sends a non-streaming native
+`WireClient::chat_openai_attempt(&serde_json::Value)` sends a non-streaming native
 chat request without flattening image content into text. It retains the caller's
 message history, `image_url` parts, `reasoning_effort` and response schema. The
 caller owns the wire schema and provider capability checks; transport auth,
-timeouts, response limits and retry policy still come from `ClientConfig`.
-Use a retry policy with zero retries when duplicate inference is undesirable.
+timeouts and response limits still come from `ClientConfig`. This native method
+performs one attempt without hidden retries and retains HTTP Retry-After.
+
+With the `streaming` feature, `chat_openai_stream_attempt(request, on_text)`
+preserves the same native fields and returns the final `ChatResponse`, while
+calling `on_text` for content deltas. It performs no hidden retries, retains
+HTTP `Retry-After`, bounds bytes before SSE parsing, and requires a finish reason
+and `[DONE]`. Reasoning is excluded from content callbacks. A server returning
+ordinary JSON is accepted without callbacks. Callers own structured prefix
+validation and must treat preview text as provisional until successful completion.
 
 ## Subscription transcription proxies
 
