@@ -304,3 +304,9 @@ With `transcription`, `SpeechConfig::chatgpt_proxy(base_url, key)` targets the
 It returns the same normalized Transcript while preserving the raw response.
 Word timestamps and provider-specific options are rejected before upload.
 The upstream ASR model is undisclosed; this is not the public transcription API.
+
+Transient transcription HTTP errors (408, 429, 5xx) return
+`LlmError::TranscriptionUnavailable { status, retry_after }`. `Retry-After` supports
+both seconds and HTTP dates. Error bodies are discarded before reading; permanent
+rejections retain `ApiError`. There are still no automatic retries or provider
+switches: applications own cooldowns, fallback consent and duplicate billing.

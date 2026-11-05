@@ -82,6 +82,7 @@ impl SpeechConfig {
 }
 
 /// Encoded audio file. `format` is the OpenRouter format, e.g. wav or ogg.
+#[derive(Clone)]
 pub struct AudioInput {
     pub bytes: Vec<u8>,
     pub filename: String,
@@ -305,6 +306,24 @@ impl SpeechClient {
         };
         let mut response = request.send().await?;
         let status = response.status();
+        // Classify rejections before reading a potentially slow/unbounded error body.
+        if matches!(status.as_u16(), 408 | 429 | 500..=599) {
+            let retry_after = response
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|value| value.to_str().ok())
+                .and_then(parse_retry_after);
+            return Err(LlmError::TranscriptionUnavailable {
+                status: status.as_u16(),
+                retry_after,
+            });
+        }
+        if !status.is_success() {
+            return Err(LlmError::ApiError {
+                status: status.as_u16(),
+                body: "transcription request rejected".into(),
+            });
+        }
         let limit = self.config.transport.max_response_bytes;
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await? {
@@ -314,16 +333,22 @@ impl SpeechClient {
             }
             bytes.extend_from_slice(&chunk);
         }
-        if !status.is_success() {
-            // Retain status, but never echo untrusted provider bodies containing
-            // submitted audio/transcripts/credentials into application logs.
-            return Err(LlmError::ApiError {
-                status: status.as_u16(),
-                body: "transcription request rejected".into(),
-            });
-        }
         normalize_response(self.config.provider, &bytes)
     }
+}
+
+pub(super) fn parse_retry_after(value: &str) -> Option<Duration> {
+    value
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .map(Duration::from_secs)
+        .or_else(|| {
+            httpdate::parse_http_date(value).ok().map(|date| {
+                date.duration_since(std::time::SystemTime::now())
+                    .unwrap_or_default()
+            })
+        })
 }
 
 fn validate_elevenlabs_options(options: &ElevenLabsOptions) -> Result<(), LlmError> {

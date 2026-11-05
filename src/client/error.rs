@@ -13,6 +13,13 @@ pub enum LlmError {
     #[error("API error ({status}): {body}")]
     ApiError { status: u16, body: String },
 
+    /// Transient STT rejection, without an untrusted response body.
+    #[error("Transcription service unavailable ({status})")]
+    TranscriptionUnavailable {
+        status: u16,
+        retry_after: Option<std::time::Duration>,
+    },
+
     #[error("Failed to parse response: {0}")]
     ParseResponse(String),
 
@@ -41,7 +48,7 @@ impl LlmError {
     pub fn is_transient(&self) -> bool {
         match self {
             Self::Request(_) => true,
-            Self::ApiError { status, .. } => {
+            Self::ApiError { status, .. } | Self::TranscriptionUnavailable { status, .. } => {
                 matches!(*status, 408 | 429) || (500..=599).contains(status)
             }
             _ => false,

@@ -3,6 +3,20 @@ use super::transcription::*;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+#[test]
+fn retry_after_accepts_seconds_and_http_date() {
+    use std::time::{Duration, SystemTime};
+    assert_eq!(parse_retry_after("12"), Some(Duration::from_secs(12)));
+    let future = httpdate::fmt_http_date(SystemTime::now() + Duration::from_secs(60));
+    let duration = parse_retry_after(&future).unwrap();
+    assert!(duration > Duration::from_secs(58) && duration <= Duration::from_secs(60));
+    assert_eq!(
+        parse_retry_after("Thu, 01 Jan 1970 00:00:00 GMT"),
+        Some(Duration::ZERO)
+    );
+    assert_eq!(parse_retry_after("invalid"), None);
+}
+
 async fn server(status: u16, response: Value) -> (String, tokio::task::JoinHandle<String>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/v1", listener.local_addr().unwrap());
