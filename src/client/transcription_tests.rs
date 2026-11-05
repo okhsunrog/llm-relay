@@ -226,6 +226,26 @@ async fn rejects_mismatched_options_before_network_request() {
 }
 
 #[tokio::test]
+async fn elevenlabs_without_timestamps_preserves_text_and_duration() {
+    let (base,captured)=server(200,json!({"text":"Go interface","language_code":"eng","audio_duration_secs":2.5,
+        "words":[{"text":"Go","type":"word","logprob":-0.01},{"text":" ","type":"spacing"},{"text":"interface","type":"word"}]})).await;
+    let client =
+        SpeechClient::new(SpeechConfig::elevenlabs("test", "scribe_v2").base_url(base)).unwrap();
+    let result = client
+        .transcribe(AudioInput::wav(vec![1]), Default::default())
+        .await
+        .unwrap();
+    assert_eq!(result.text, "Go interface");
+    assert_eq!(result.duration_seconds, Some(2.5));
+    assert!(
+        result.words.is_empty(),
+        "Do not invent timestamps for untimed words"
+    );
+    assert_eq!(result.raw["words"].as_array().unwrap().len(), 3);
+    captured.await.unwrap();
+}
+
+#[tokio::test]
 async fn rejects_oversized_response_while_receiving() {
     let (base, captured) = server(200, json!({"text":"x".repeat(512)})).await;
     let client = SpeechClient::new(

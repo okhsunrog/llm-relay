@@ -382,20 +382,21 @@ struct WireTranscript {
     language: Option<String>,
     language_code: Option<String>,
     duration: Option<f64>,
+    audio_duration_secs: Option<f64>,
     edited_transcript: Option<Value>,
     usage: Option<Value>,
     #[serde(default)]
-    words: Vec<WireWord>,
+    words: Option<Vec<WireWord>>,
     #[serde(default)]
-    segments: Vec<WireSegment>,
+    segments: Option<Vec<WireSegment>>,
 }
 
 #[derive(Deserialize)]
 struct WireWord {
     text: Option<String>,
     word: Option<String>,
-    start: f64,
-    end: f64,
+    start: Option<f64>,
+    end: Option<f64>,
     #[serde(rename = "type")]
     kind: Option<String>,
     speaker_id: Option<Value>,
@@ -426,6 +427,7 @@ fn normalize_response(provider: SpeechProvider, bytes: &[u8]) -> Result<Transcri
         .map_err(|_| LlmError::ParseResponse("invalid transcription response shape".into()))?;
     let words = wire
         .words
+        .unwrap_or_default()
         .into_iter()
         .filter(|w| w.kind.as_deref().is_none_or(|k| k == "word"))
         .map(|w| {
@@ -433,20 +435,29 @@ fn normalize_response(provider: SpeechProvider, bytes: &[u8]) -> Result<Transcri
                 .text
                 .or(w.word)
                 .ok_or_else(|| LlmError::ParseResponse("word has no text".into()))?;
-            if !w.start.is_finite() || !w.end.is_finite() || w.start < 0.0 || w.end < w.start {
+            let (start, end) = match (w.start, w.end) {
+                (None, None) => return Ok(None),
+                (Some(start), Some(end)) => (start, end),
+                _ => return Err(LlmError::ParseResponse("partial word timestamps".into())),
+            };
+            if !start.is_finite() || !end.is_finite() || start < 0.0 || end < start {
                 return Err(LlmError::ParseResponse("invalid word timestamps".into()));
             }
-            Ok(TranscriptWord {
+            Ok(Some(TranscriptWord {
                 text,
-                start: w.start,
-                end: w.end,
+                start,
+                end,
                 speaker: speaker_id(w.speaker_id.or(w.speaker)),
                 confidence: w.confidence,
-            })
+            }))
         })
-        .collect::<Result<Vec<_>, LlmError>>()?;
+        .collect::<Result<Vec<_>, LlmError>>()?
+        .into_iter()
+        .flatten()
+        .collect();
     let segments = wire
         .segments
+        .unwrap_or_default()
         .into_iter()
         .map(|s| {
             if !s.start.is_finite() || !s.end.is_finite() || s.start < 0.0 || s.end < s.start {
@@ -475,7 +486,7 @@ fn normalize_response(provider: SpeechProvider, bytes: &[u8]) -> Result<Transcri
             SpeechProvider::OpenRouter => wire.language,
             SpeechProvider::ChatGptProxy => None,
         },
-        duration_seconds: wire.duration,
+        duration_seconds: wire.duration.or(wire.audio_duration_secs),
         words,
         segments,
         usage: wire.usage,
