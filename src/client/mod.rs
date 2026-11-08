@@ -180,6 +180,7 @@ impl WireClient {
         validate_base_url(&config.base_url)?;
         let http = reqwest::Client::builder()
             .timeout(config.timeout)
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| LlmError::Client(e.to_string()))?;
         Ok(Self { http, config })
@@ -337,6 +338,28 @@ fn validate_base_url(value: &str) -> Result<(), LlmError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn does_not_follow_redirects_with_provider_credentials() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let location = format!("{base}/redirect-target");
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 4096];
+            assert!(stream.read(&mut request).unwrap() > 0);
+            write!(stream, "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        });
+        let client = WireClient::new(
+            ClientConfig::openai_compatible(&base, "fixture", "model")
+                .auth_scheme(AuthScheme::Header("xi-api-key".into())),
+        )
+        .unwrap();
+        let response = client.post_request(&base).unwrap().send().await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::FOUND);
+        server.join().unwrap();
+    }
 
     #[test]
     fn endpoint_contract_normalizes_pasted_provider_urls() {
