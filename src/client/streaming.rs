@@ -149,6 +149,9 @@ fn parse_openai_event(data: &str) -> Vec<Result<WireStreamEvent, LlmError>> {
                     .and_then(serde_json::Value::as_u64)
                     .unwrap_or_default(),
                 cost: usage.get("cost").and_then(serde_json::Value::as_f64),
+                cache_creation: usage
+                    .get("cache_creation")
+                    .and_then(|value| serde_json::from_value(value.clone()).ok()),
             },
         }));
     }
@@ -323,6 +326,9 @@ fn anthropic_usage(value: &serde_json::Value) -> Usage {
         cache_creation_input_tokens: value
             .get("cache_creation_input_tokens")
             .and_then(serde_json::Value::as_u64),
+        cache_creation: value
+            .get("cache_creation")
+            .and_then(|value| serde_json::from_value(value.clone()).ok()),
         cache_read_input_tokens: value
             .get("cache_read_input_tokens")
             .and_then(serde_json::Value::as_u64),
@@ -334,6 +340,21 @@ fn anthropic_usage(value: &serde_json::Value) -> Usage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn streaming_usage_retains_both_cache_write_durations() {
+        let raw = serde_json::json!({"input_tokens":10,"cache_creation_input_tokens":100,"cache_creation":{"ephemeral_5m_input_tokens":40,"ephemeral_1h_input_tokens":60}});
+        let usage = anthropic_usage(&raw);
+        let split = usage.cache_creation.as_ref().unwrap();
+        assert_eq!(split.ephemeral_5m_input_tokens, 40);
+        assert_eq!(split.ephemeral_1h_input_tokens, 60);
+        let event = serde_json::json!({"type":"message_start","message":{"usage":raw}});
+        let events = parse_anthropic_event("message_start", &event.to_string());
+        let Ok(WireStreamEvent::Usage { usage: streamed }) = &events[0] else {
+            panic!("usage event expected")
+        };
+        assert_eq!(*streamed, usage);
+    }
 
     #[test]
     fn parses_openai_text_tools_and_usage() {

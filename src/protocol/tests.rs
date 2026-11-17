@@ -2,6 +2,32 @@ use super::*;
 use serde_json::{Value, json};
 
 #[test]
+fn cache_write_durations_survive_response_round_trip() {
+    let body = json!({"id":"msg_1","model":"test","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":3,"cache_creation_input_tokens":100,"cache_creation":{"ephemeral_5m_input_tokens":40,"ephemeral_1h_input_tokens":60}}});
+    let chat = translate_response(Protocol::Messages, Protocol::ChatCompletions, &body).unwrap();
+    assert_eq!(
+        chat["usage"]["cache_creation"],
+        body["usage"]["cache_creation"]
+    );
+    let restored =
+        translate_response(Protocol::ChatCompletions, Protocol::Messages, &chat).unwrap();
+    assert_eq!(
+        restored["usage"]["cache_creation"],
+        body["usage"]["cache_creation"]
+    );
+    assert_eq!(restored["usage"]["cache_creation_input_tokens"], 100);
+    let old: crate::Usage =
+        serde_json::from_value(json!({"input_tokens":10,"output_tokens":3})).unwrap();
+    assert!(old.cache_creation.is_none());
+    assert!(
+        serde_json::to_value(old)
+            .unwrap()
+            .get("cache_creation")
+            .is_none()
+    );
+}
+
+#[test]
 fn native_requests_retain_unknown_fields_and_blocks() {
     for protocol in [
         Protocol::Messages,

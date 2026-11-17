@@ -11,7 +11,8 @@ pub mod anthropic {
     pub use crate::convert::{cache_control, thinking, tool_names};
 }
 pub use wire::common::{
-    EffortLevel, Provider, ResponseFormat, StopReason, ThinkingConfig, ToolDefinition, Usage,
+    CacheCreation, EffortLevel, Provider, ResponseFormat, StopReason, ThinkingConfig,
+    ToolDefinition, Usage,
 };
 
 #[cfg(feature = "client")]

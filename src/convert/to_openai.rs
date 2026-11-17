@@ -188,6 +188,7 @@ pub fn response_to_anthropic(resp: ChatResponse) -> Result<MessagesResponse, Str
             input_tokens: u.prompt_tokens,
             output_tokens: u.completion_tokens,
             cache_creation_input_tokens: u.cache_creation_input_tokens,
+            cache_creation: u.cache_creation,
             cache_read_input_tokens: u.cache_read_input_tokens,
             reasoning_tokens: u
                 .completion_tokens_details
@@ -244,6 +245,7 @@ pub fn anthropic_response_to_openai(resp: MessagesResponse) -> ChatResponse {
         completion_tokens: u.output_tokens,
         total_tokens: u.input_tokens + u.output_tokens,
         cache_creation_input_tokens: u.cache_creation_input_tokens,
+        cache_creation: u.cache_creation,
         cache_read_input_tokens: u.cache_read_input_tokens,
         cost: u.cost,
         completion_tokens_details: (u.reasoning_tokens > 0).then_some(
