@@ -318,3 +318,5 @@ Transient transcription HTTP errors (408, 429, 5xx) return
 both seconds and HTTP dates. Error bodies are discarded before reading; permanent
 rejections retain `ApiError`. There are still no automatic retries or provider
 switches: applications own cooldowns, fallback consent and duplicate billing.
+
+Cache-write usage retains the optional `cache_creation` duration breakdown (`ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens`) in typed responses, streaming usage and Messages/Chat Completions response conversions. Older responses without the breakdown remain supported. Code constructing `Usage` or `ResponseUsage` with struct literals must include the new optional field (or use `..Default::default()` for `Usage`).
