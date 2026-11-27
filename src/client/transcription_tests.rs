@@ -18,6 +18,14 @@ fn retry_after_accepts_seconds_and_http_date() {
 }
 
 async fn server(status: u16, response: Value) -> (String, tokio::task::JoinHandle<String>) {
+    server_with_headers(status, response, "").await
+}
+
+async fn server_with_headers(
+    status: u16,
+    response: Value,
+    headers: &'static str,
+) -> (String, tokio::task::JoinHandle<String>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/v1", listener.local_addr().unwrap());
     let task = tokio::spawn(async move {
@@ -43,10 +51,26 @@ async fn server(status: u16, response: Value) -> (String, tokio::task::JoinHandl
             }
         }
         let body = response.to_string();
-        socket.write_all(format!("HTTP/1.1 {status} Test\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+        socket.write_all(format!("HTTP/1.1 {status} Test\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n{headers}\r\n{body}", body.len()).as_bytes()).await.unwrap();
         String::from_utf8(request).unwrap()
     });
     (base, task)
+}
+
+#[tokio::test]
+async fn transcription_redirect_preserves_retry_after() {
+    let (base, request) =
+        server_with_headers(302, json!({}), "location: /region\r\nretry-after: 90\r\n").await;
+    let client =
+        SpeechClient::new(SpeechConfig::elevenlabs("test", "scribe_v2").base_url(base)).unwrap();
+    let error = client
+        .transcribe(AudioInput::wav(vec![1]), SpeechOptions::default())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, LlmError::TranscriptionUnavailable { status: 302, retry_after: Some(delay) } if delay == std::time::Duration::from_secs(90))
+    );
+    request.await.unwrap();
 }
 
 #[tokio::test]

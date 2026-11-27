@@ -13,7 +13,7 @@ pub enum LlmError {
     #[error("API error ({status}): {body}")]
     ApiError { status: u16, body: String },
 
-    /// Transient STT rejection, without an untrusted response body.
+    /// Transient STT rejection or a response with an explicit retry delay.
     #[error("Transcription service unavailable ({status})")]
     TranscriptionUnavailable {
         status: u16,

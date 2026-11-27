@@ -307,18 +307,18 @@ impl SpeechClient {
         let mut response = request.send().await?;
         let status = response.status();
         // Classify rejections before reading a potentially slow/unbounded error body.
-        if matches!(status.as_u16(), 408 | 429 | 500..=599) {
+        if !status.is_success() {
             let retry_after = response
                 .headers()
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|value| value.to_str().ok())
                 .and_then(parse_retry_after);
-            return Err(LlmError::TranscriptionUnavailable {
-                status: status.as_u16(),
-                retry_after,
-            });
-        }
-        if !status.is_success() {
+            if retry_after.is_some() || matches!(status.as_u16(), 408 | 429 | 500..=599) {
+                return Err(LlmError::TranscriptionUnavailable {
+                    status: status.as_u16(),
+                    retry_after,
+                });
+            }
             return Err(LlmError::ApiError {
                 status: status.as_u16(),
                 body: "transcription request rejected".into(),
